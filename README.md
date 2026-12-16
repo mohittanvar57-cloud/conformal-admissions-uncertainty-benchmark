@@ -8,8 +8,6 @@
 [![Open In Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/)
 
 **Author:** Mohit Kumar · Independent Researcher (Kurukshetra, Haryana, India)  
-**Preprint DOI:** [https://doi.org/10.5281/zenodo.25298652](https://doi.org/10.5281/zenodo.25298652)  
-**Author Portfolio:** [https://mohittanvar57-cloud.github.io/](https://mohittanvar57-cloud.github.io/)
 
 ---
 

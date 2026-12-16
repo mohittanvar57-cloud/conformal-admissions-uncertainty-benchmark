@@ -1,0 +1,10 @@
+Model,Base_Acc,Target_Conf,Target_Num,Empirical_Cov_ID,Avg_Set_Size_ID,Abstention_Rate_%,Singleton_Acc_%,Empirical_Cov_Shift,Avg_Set_Size_Shift,Train_ms
+Logistic Regression,82.4,85%,0.85,97.33,1.577,57.73,93.69,98.7,1.419,8.7
+Logistic Regression,82.4,90%,0.9,99.2,1.711,71.07,98.16,99.3,1.519,8.7
+Logistic Regression,82.4,95%,0.95,99.47,1.796,77.47,98.82,99.6,1.612,8.7
+Random Forest,79.07,85%,0.85,98.13,1.651,64.27,95.9,99.5,1.467,997.6
+Random Forest,79.07,90%,0.9,98.8,1.717,68.93,97.85,99.6,1.539,997.6
+Random Forest,79.07,95%,0.95,99.87,1.928,79.07,99.36,100.0,1.703,997.6
+XGBoost,81.07,85%,0.85,98.13,1.552,55.2,95.83,98.6,1.381,832.0
+XGBoost,81.07,90%,0.9,99.07,1.62,61.07,97.6,99.2,1.442,832.0
+XGBoost,81.07,95%,0.95,99.6,1.733,68.53,99.15,99.7,1.517,832.0

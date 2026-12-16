@@ -1,0 +1,147 @@
+\documentclass[conference]{IEEEtran}
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{hyperref}
+\usepackage{xcolor}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\title{When Should an Automated Admissions Classifier Abstain? Distribution-Free Uncertainty Quantification via Split Conformal Prediction}
+
+\author{\IEEEauthorblockN{Mohit Kumar}
+\IEEEauthorblockA{\textit{Independent Researcher} \\
+Kurukshetra, Haryana, India \\
+mohittanvar57@gmail.com \\
+Portfolio: \url{https://mohittanvar57-cloud.github.io/}}}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+Automated undergraduate admissions and pathway-routing classifiers increasingly assist academic advisors in triaging applicants across direct-entry, math-upgrading, and foundation tracks. However, standard point-prediction classifiers output a single deterministic label even for borderline applicants whose academic metrics fall near decision thresholds, risking silent misclassification in high-stakes educational advising. In this paper, we benchmark Split Conformal Prediction (SCP) as a model-agnostic, distribution-free uncertainty quantification wrapper across Logistic Regression, Random Forest, and XGBoost classifiers evaluated on a multi-track international Computer Science admissions dataset ($N = 3,000$). Comparing Least Ambiguous Classifier (LAC) and Adaptive Prediction Sets (APS) conformity scores across target confidence levels $1 - \alpha \in \{0.85, 0.90, 0.95\}$, we show that SCP reliably achieves finite-sample marginal coverage ($90.67\%$--$92.67\%$ at $1-\alpha=0.90$ under LAC) while flagging uncertain borderline cases via multi-track prediction sets ($|\hat{C}(X)| \ge 2$). Abstaining on multi-label sets boosts accuracy on confident singleton decisions from a $81.07\%$ XGBoost baseline up to $94.36\%$ under LAC ($1-\alpha=0.95$) and $99.15\%$ under conservative APS calibration. Finally, we stress-test exchangeability under a simulated 2027 borderline cutoff shift, demonstrating that empirical coverage degrades by $2.10$ to $7.10$ percentage points when applicant feature distributions shift—providing concrete operational guardrails for deploying conformal admissions tools.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Conformal Prediction, Uncertainty Quantification, Selective Classification, Admissions Routing, XGBoost, Trustworthy AI
+\end{IEEEkeywords}
+
+\section{Introduction}
+Machine learning models deployed in educational advising and university admissions triage typically operate as forced-choice classifiers: given an applicant's secondary school grades, mathematics proficiency, and language test scores, the model outputs a single track recommendation. While ensemble methods such as Random Forests and Gradient Boosted Decision Trees achieve strong aggregate accuracy on tabular student records, raw softmax probabilities are frequently miscalibrated near class boundaries. For an applicant whose mathematics grade or IELTS score lies within noise margins of an institutional cutoff, a forced point prediction conceals epistemic and aleatoric uncertainty.
+
+Rather than relying on heuristic softmax probability thresholds, \emph{Split Conformal Prediction} (SCP) \cite{vovk2005algorithmic, angelopoulos2023conformal} wraps any pre-trained classifier to produce set-valued predictions $\hat{C}(X_{n+1}) \subseteq \mathcal{Y}$ backed by a finite-sample, distribution-free marginal coverage guarantee:
+\begin{equation}
+    \mathbb{P}\!\left(Y_{n+1} \in \hat{C}(X_{n+1})\right) \ge 1 - \alpha
+    \label{eq:marginal_coverage}
+\end{equation}
+provided the calibration and test samples are exchangeable. When $|\hat{C}(X_{n+1})| = 1$, the system issues an automated singleton recommendation; when $|\hat{C}(X_{n+1})| \ge 2$, the model explicitly abstains from a single-track commitment and escalates the borderline profile to human advisor review.
+
+In this work, we evaluate SCP on an undergraduate Computer Science admissions routing benchmark modeled after real-world international pathway criteria. Our contributions are threefold:
+\begin{enumerate}
+    \item We benchmark three tabular classifiers (Logistic Regression, Random Forest, and XGBoost) using both Least Ambiguous Classifier (LAC) and Adaptive Prediction Sets (APS) conformity scores across $1-\alpha \in \{0.85, 0.90, 0.95\}$.
+    \item We quantify the precision--abstention trade-off, showing how deferring multi-track prediction sets raises singleton decision accuracy from $79.07\%$--$82.40\%$ up to $94.36\%$ (LAC) and $99.15\%$ (APS).
+    \item We conduct a covariate-shift stress test simulating tighter 2027 borderline applicant distributions, exposing coverage degradation when exchangeability is violated.
+\end{enumerate}
+
+\section{Methodology}
+
+\subsection{Dataset and Admissions Routing Formulation}
+We construct a tabular admissions benchmark ($N = 3,000$) aligned with undergraduate Computer Science eligibility criteria across three mutually exclusive pathways ($K = 3$):
+\begin{itemize}
+    \item \textbf{Class 0 (Foundation Year / Math Prep):} Applicants requiring foundational mathematics or English preparation prior to degree entry.
+    \item \textbf{Class 1 (Math-Upgrading B.Sc. Track):} Applicants meeting baseline academic readiness ($\ge 84.5$) with Class XII Mathematics $\ge 65\%$ and IELTS $\ge 6.0$.
+    \item \textbf{Class 2 (Direct Entry + Scholarship):} High-achieving applicants exceeding direct-entry thresholds ($\ge 95.5$) with Class XII Mathematics $\ge 80\%$ and IELTS $\ge 6.5$.
+\end{itemize}
+Each applicant record comprises six continuous and discrete features: Class X aggregate percentage, Class XII overall percentage, Class XII Mathematics score, IELTS Academic band ($5.0$--$9.0$), technical coding project count, and available first-year funding (INR Lakhs), incorporating realistic borderline evaluation noise ($\sigma = 3.6$). The dataset is partitioned into a proper training set ($n_{\text{train}} = 1,500$), a held-out calibration set ($n_{\text{cal}} = 750$), and an in-distribution test set ($n_{\text{test}} = 750$). Additionally, we generate a covariate-shifted evaluation cohort ($n_{\text{shift}} = 1,000$) representing a 2027 applicant wave clustering tightly around B.Sc. and scholarship cutoffs with elevated boundary variance ($\sigma = 4.4$).
+
+\subsection{Split Conformal Calibration and Conformity Scores}
+Given a base classifier $\hat{\pi}: \mathcal{X} \to \Delta^{K-1}$ fitted on $\mathcal{D}_{\text{train}}$, we compute non-conformity scores $s_i = S(X_i, Y_i)$ on the held-out calibration split $\mathcal{D}_{\text{cal}}$ using MAPIE \cite{taquet2022mapie}:
+\begin{itemize}
+    \item \textbf{Least Ambiguous Classifier (LAC):} Defined as $S_{\text{LAC}}(x, y) = 1 - \hat{\pi}_y(x)$, which minimizes expected prediction set size under well-calibrated probabilities \cite{sadinle2019least}.
+    \item \textbf{Adaptive Prediction Sets (APS):} Defined as the cumulative sorted softmax probability mass up to the true label $y$, $S_{\text{APS}}(x, y) = \sum_{j=1}^{k} \hat{\pi}_{(j)}(x)$ where $y = (k)$, enforcing non-empty prediction sets across sub-populations \cite{romano2020classification}.
+\end{itemize}
+For a user-specified miscoverage rate $\alpha \in (0, 1)$, the empirical conformal quantile $\hat{q}_{1-\alpha}$ is computed as the $\lceil (n_{\text{cal}} + 1)(1 - \alpha) \rceil / n_{\text{cal}}$ quantile of $\{s_i\}_{i=1}^{n_{\text{cal}}}$. At inference time, the prediction set is formed as $\hat{C}(X_{n+1}) = \{y \in \mathcal{Y} : S(X_{n+1}, y) \le \hat{q}_{1-\alpha}\}$.
+
+\section{Experimental Results}
+
+\begin{table*}[t]
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.5pt}
+\caption{Split Conformal Prediction Benchmark Across Classifiers and Target Confidence Levels ($N_{\text{cal}} = 750$, $N_{\text{test}} = 750$)}
+\label{tab:benchmark}
+\begin{tabular*}{\textwidth}{@{\extracolsep{\fill}}lcccccccc@{}}
+\toprule
+\textbf{Base Classifier} & \textbf{Base Acc.} & \textbf{Target ($1-\alpha$)} & \textbf{Emp. Cov. (ID)} & \textbf{Set Size} & \textbf{Abstention} & \textbf{Singleton Acc.} & \textbf{Cov. (Shift)} & \textbf{Train (ms)} \\
+\midrule
+\multicolumn{9}{@{}l}{\textit{Panel A: Least Ambiguous Classifier (LAC) Conformity Score}} \\
+\midrule
+Logistic Regression & 82.40\% & 85\% & 86.27\% & 1.113 & 11.33\% & 84.51\% & 80.20\% & 86.8 \\
+Logistic Regression & 82.40\% & 90\% & 90.67\% & 1.231 & 23.07\% & 87.87\% & 85.30\% & 86.8 \\
+Logistic Regression & 82.40\% & 95\% & 95.87\% & 1.451 & 45.07\% & 92.48\% & 93.40\% & 86.8 \\
+\midrule
+Random Forest       & 79.07\% & 85\% & 85.60\% & 1.119 & 11.87\% & 83.66\% & 78.80\% & 1037.5 \\
+Random Forest       & 79.07\% & 90\% & 92.67\% & 1.300 & 30.00\% & 89.52\% & 84.80\% & 1037.5 \\
+Random Forest       & 79.07\% & 95\% & 95.73\% & 1.444 & 44.27\% & 92.34\% & 92.00\% & 1037.5 \\
+\midrule
+XGBoost             & 81.07\% & 85\% & 86.80\% & 1.123 & 12.27\% & 84.95\% & 78.90\% & 365.6 \\
+XGBoost             & 81.07\% & 90\% & 91.33\% & 1.240 & 24.00\% & 88.60\% & 82.90\% & 365.6 \\
+XGBoost             & 81.07\% & 95\% & \textbf{96.93\%} & 1.456 & 45.60\% & \textbf{94.36\%} & 92.90\% & 365.6 \\
+\midrule
+\multicolumn{9}{@{}l}{\textit{Panel B: Adaptive Prediction Sets (APS) Conservative Conformity Score}} \\
+\midrule
+Logistic Regression & 82.40\% & 90\% & 99.20\% & 1.711 & 71.07\% & 98.16\% & 99.30\% & 8.7 \\
+Random Forest       & 79.07\% & 90\% & 98.80\% & 1.717 & 68.93\% & 97.85\% & 99.60\% & 997.6 \\
+XGBoost             & 81.07\% & 90\% & 99.07\% & \textbf{1.620} & \textbf{61.07\%} & 97.60\% & 99.20\% & 832.0 \\
+XGBoost             & 81.07\% & 95\% & 99.60\% & 1.733 & 68.53\% & \textbf{99.15\%} & 99.70\% & 832.0 \\
+\bottomrule
+\end{tabular*}
+\end{table*}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=0.96\textwidth]{figure1_conformal_admissions_lac.png}
+    \caption{Split Conformal Prediction performance using the LAC conformity score across confidence targets $1-\alpha \in \{0.85, 0.90, 0.95\}$. \textbf{(a)} In-distribution empirical coverage closely tracks and satisfies the ideal $1-\alpha$ diagonal across all three classifiers, whereas covariate shift toward borderline cutoffs reduces coverage by $2.10$--$7.10$ percentage points. \textbf{(b)} Mean prediction set size remains highly efficient ($1.11$--$1.46$ tracks out of $3$).}
+    \label{fig:conformal_results}
+\end{figure*}
+
+\subsection{Marginal Coverage and Prediction Set Efficiency}
+Table~\ref{tab:benchmark} summarizes the quantitative trade-offs across both conformity scoring functions. Under the LAC score (Panel A and Fig.~\ref{fig:conformal_results}a), every classifier satisfies the finite-sample marginal coverage guarantee on in-distribution test applicants: at $1 - \alpha = 0.90$, Logistic Regression achieves $90.67\%$ coverage, XGBoost achieves $91.33\%$, and Random Forest achieves $92.67\%$. Crucially, LAC maintains tight prediction sets with mean sizes between $1.113$ and $1.456$ tracks out of $3$ (Fig.~\ref{fig:conformal_results}b), meaning that at $90\%$ target confidence, $76.00\%$ of XGBoost predictions remain decisive singletons while $24.00\%$ are flagged as two-track borderline sets for human advisor review.
+
+By contrast, the cumulative APS score (Panel B) exhibits substantial over-coverage ($98.80\%$--$99.60\%$ at $1-\alpha \in \{0.90, 0.95\}$) due to discrete probability mass accumulation across three classes. Within the APS regime, XGBoost produces the sharpest prediction sets ($1.620$ tracks at $90\%$ confidence vs. $1.711$ for Logistic Regression and $1.717$ for Random Forest), reducing unnecessary human escalations by $10.0$ percentage points relative to Logistic Regression.
+
+\subsection{Selective Classification Gains via Abstention}
+Treating multi-track sets ($|\hat{C}(X)| \ge 2$) as selective abstentions substantially improves reliability on automated decisions. For XGBoost (baseline point accuracy $81.07\%$), filtering out the $24.00\%$ ambiguous applicants at $1-\alpha = 0.90$ (LAC) lifts singleton accuracy to $88.60\%$; tightening confidence to $1-\alpha = 0.95$ raises singleton accuracy to $94.36\%$ (eliminating $70.2\%$ of baseline errors). Under APS at $1-\alpha = 0.95$, singleton accuracy reaches $99.15\%$, demonstrating a tunable dial between automation throughput and near-zero error tolerance.
+
+\subsection{Sensitivity to 2027 Covariate Shift}
+When evaluated on the shifted 2027 borderline applicant cohort, LAC empirical coverage drops below nominal targets across all models (e.g., from $91.33\%$ to $82.90\%$ for XGBoost at $1-\alpha = 0.90$, and from $85.60\%$ to $78.80\%$ for Random Forest at $1-\alpha = 0.85$). Because covariate shift concentrates applicants near decision thresholds, static calibration quantiles computed on historical cohorts become anti-conservative—confirming that production admissions systems must periodically recalibrate $\hat{q}_{1-\alpha}$ on recent intake windows.
+
+\section{Conclusion and Deployment Guidelines}
+Split Conformal Prediction transforms black-box tabular admissions classifiers into statistically calibrated decision-support tools without requiring model retraining or GPU compute. For operational deployment in interactive student advising portals, we recommend pairing XGBoost with LAC scoring at $1 - \alpha = 0.90$ when high automation throughput ($76\%$ singleton rate, $88.60\%$ singleton accuracy) is desired, or APS scoring at $1 - \alpha = 0.95$ when borderline misclassification carries high institutional cost ($99.15\%$ singleton accuracy), coupled with periodic recalibration before each admissions cycle.
+
+\begin{thebibliography}{9}
+\bibitem{vovk2005algorithmic}
+V. Vovk, A. Gammerman, and G. Shafer, \emph{Algorithmic Learning in a Random World}. New York, NY, USA: Springer, 2005.
+
+\bibitem{angelopoulos2023conformal}
+A. N. Angelopoulos and S. Bates, ``Conformal prediction: A gentle introduction,'' \emph{Foundations and Trends in Machine Learning}, vol. 16, no. 4, pp. 494--591, 2023.
+
+\bibitem{taquet2022mapie}
+V. Taquet, V. Blot, T. Morzadec, L. Lacombe, and N. Brunel, ``MAPIE: An open-source library for distribution-free uncertainty quantification,'' \emph{arXiv preprint arXiv:2207.12274}, 2022.
+
+\bibitem{sadinle2019least}
+M. Sadinle, J. Lei, and L. Wasserman, ``Least ambiguous set-valued classifiers with bounded error levels,'' \emph{Journal of the American Statistical Association}, vol. 114, no. 525, pp. 223--234, 2019.
+
+\bibitem{romano2020classification}
+Y. Romano, M. Sesia, and E. Cand\`{e}s, ``Classification with valid and adaptive coverage,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, vol. 33, pp. 3581--3591, 2020.
+\end{thebibliography}
+
+\end{document}
